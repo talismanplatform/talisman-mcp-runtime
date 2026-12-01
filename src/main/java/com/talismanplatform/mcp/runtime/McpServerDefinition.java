@@ -37,11 +37,14 @@ record McpServerDefinition(Info info, Auth auth, Map<String, Tool> tools, Map<St
     record Auth(String oauthProfile, List<String> scopes) {
     }
 
-    /** A capability: a name and the route that implements it. */
+    /** A capability: a name, the route that implements it, and how long a call may take. */
     interface Capability {
         String name();
 
         String route();
+
+        /** Milliseconds: its {@code timeout}, else the file's, else {@link McpServerLoader#DEFAULT_TIMEOUT}. */
+        long timeout();
     }
 
     /** What {@code resources/read} needs of a resource or a resource template. */
@@ -54,7 +57,7 @@ record McpServerDefinition(Info info, Auth auth, Map<String, Tool> tools, Map<St
      */
     record Tool(String name, String route, String title, String description, ObjectNode inputSchema,
             ObjectNode outputSchema, ObjectNode annotations, Schema inputValidator,
-            Schema outputValidator, List<ParamHeader> paramHeaders) implements Capability {
+            Schema outputValidator, List<ParamHeader> paramHeaders, long timeout) implements Capability {
     }
 
     /**
@@ -67,16 +70,16 @@ record McpServerDefinition(Info info, Auth auth, Map<String, Tool> tools, Map<St
     }
 
     /** A fixed resource; {@code mimeType} may be {@code null}. */
-    record Resource(String name, String route, String uri, String title, String description, String mimeType)
-            implements Readable {
+    record Resource(String name, String route, String uri, String title, String description, String mimeType,
+            long timeout) implements Readable {
     }
 
     /** A family of resources; {@code mimeType} may be {@code null}. */
     record ResourceTemplate(String name, String route, UriTemplate uriTemplate, String title, String description,
-            String mimeType) implements Readable {
+            String mimeType, long timeout) implements Readable {
     }
 
-    record Prompt(String name, String route, String description, List<PromptArgument> arguments)
+    record Prompt(String name, String route, String description, List<PromptArgument> arguments, long timeout)
             implements Capability {
     }
 

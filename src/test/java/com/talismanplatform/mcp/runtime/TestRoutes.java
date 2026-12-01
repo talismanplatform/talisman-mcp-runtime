@@ -37,6 +37,14 @@ class TestRoutes extends RouteBuilder {
         });
         from("direct:wrongOutput").setBody(constant(Map.of("total", 1)));
         from("direct:fail").throwException(new IllegalStateException("boom"));
+        from("direct:unserializable").process(e -> e.getMessage().setBody(new Object()));
+        from("direct:slow").delay(1000).setBody(constant("late"));
+        from("direct:handled")
+                .onException(IllegalStateException.class).handled(true)
+                    .setHeader(McpHeaders.TOOL_ERROR, constant(true))
+                    .setBody(constant("Customer 42 not found"))
+                .end()
+                .throwException(new IllegalStateException("SELECT * FROM customer failed"));
         from("direct:headers").process(e -> {
             Map<String, Object> seen = new LinkedHashMap<>();
             seen.put("method", e.getMessage().getHeader(McpHeaders.METHOD));

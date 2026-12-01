@@ -5,7 +5,8 @@
       "route": "seda:x",
       "description": "Bad",
       "inputSchema": { "type": "array" },
-      "scopes": ["admin"]
+      "scopes": ["admin"],
+      "timeout": 1.5
     }
   },
   "resources": {
@@ -15,5 +16,6 @@
     "fixed": { "route": "direct:a", "uri": "x://fixed", "description": "A resource in resourceTemplates" }
   },
   "auth": { "issuer": "https://issuer", "audience": "x" },
+  "timeout": 0,
   "extra": true
 }

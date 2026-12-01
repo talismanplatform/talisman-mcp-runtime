@@ -34,6 +34,7 @@
     "dup": {
       "route": "direct:a",
       "description": "Duplicate arguments",
+      "timeout": 99999999999999999999,
       "arguments": [ { "name": "x" }, { "name": "x" } ]
     }
   }

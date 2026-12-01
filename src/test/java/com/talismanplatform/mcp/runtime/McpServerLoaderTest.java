@@ -60,7 +60,7 @@ class McpServerLoaderTest {
     void loadsAValidDefinition() {
         McpServerDefinition definition = McpServerLoader.load(context, "mcp/basic.json");
         assertEquals("test-server", definition.info().name());
-        assertEquals(List.of("greet", "add", "wrongOutput", "fail", "headers", "region"),
+        assertEquals(List.of("greet", "add", "wrongOutput", "fail", "headers", "region", "slow", "handled"),
                 List.copyOf(definition.tools().keySet()));
         assertEquals(3, definition.tools().get("region").paramHeaders().size());
         assertEquals("customer://{id}", definition.resourceTemplates().get("customer").uriTemplate().toString());
@@ -68,6 +68,21 @@ class McpServerLoaderTest {
         assertNull(definition.resources().get("untyped").mimeType());
         assertTrue(McpServerLoader.warnings(definition).isEmpty());
         assertTrue(definition.prompts().get("review").arguments().get(0).required());
+    }
+
+    @Test
+    void timeoutIsTheCapabilitysElseTheFilesElseTheDefault() {
+        McpServerDefinition definition = McpServerLoader.load(context, "mcp/basic.json");
+        assertEquals(200, definition.tools().get("slow").timeout());
+        assertEquals(20000, definition.tools().get("greet").timeout());
+        assertEquals(200, definition.resources().get("slow").timeout());
+        assertEquals(20000, definition.resources().get("config").timeout());
+        assertEquals(20000, definition.resourceTemplates().get("customer").timeout());
+        assertEquals(200, definition.prompts().get("slow").timeout());
+        assertEquals(20000, definition.prompts().get("review").timeout());
+        McpServerDefinition withoutTimeout = McpServerLoader.load(context, "mcp/auth.json");
+        withoutTimeout.tools().values().forEach(tool -> assertEquals(McpServerLoader.DEFAULT_TIMEOUT, tool.timeout()));
+        assertEquals(30000, McpServerLoader.DEFAULT_TIMEOUT);
     }
 
     @Test
@@ -116,6 +131,8 @@ class McpServerLoaderTest {
         assertTrue(problems.contains("$.resources.family: required property 'uri' not found"), problems);
         assertTrue(problems.contains("$.resourceTemplates.fixed: required property 'uriTemplate' not found"), problems);
         assertTrue(problems.contains("$.auth: required property 'oauthProfile' not found"), problems);
+        assertTrue(problems.contains("$.timeout: "), problems);
+        assertTrue(problems.contains("$.tools['bad name'].timeout: "), problems);
     }
 
     @Test
@@ -132,6 +149,7 @@ class McpServerLoaderTest {
         assertTrue(problems.contains("$.resources.noScheme.uri: relative/path has no scheme"), problems);
         assertTrue(problems.contains("$.resourceTemplates.fixedTemplate.uriTemplate"), problems);
         assertTrue(problems.contains("$.prompts.dup.arguments[1].name"), problems);
+        assertTrue(problems.contains("$.prompts.dup.timeout: 99999999999999999999 is too large"), problems);
     }
 
     @Test

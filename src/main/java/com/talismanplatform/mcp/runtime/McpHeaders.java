@@ -16,7 +16,8 @@
 package com.talismanplatform.mcp.runtime;
 
 /**
- * Headers the runtime sets on the exchange it sends to a capability's {@code direct:} route.
+ * Headers the runtime sets on the exchange it sends to a capability's {@code direct:} route, and the one a tool's
+ * route may set on its result ({@link #TOOL_ERROR}).
  */
 public final class McpHeaders {
 
@@ -32,6 +33,11 @@ public final class McpHeaders {
     public static final String SCOPES = "McpScopes";
     /** All claims of the token as a {@code Map<String, Object>}, when authentication is on. */
     public static final String CLAIMS = "McpClaims";
+    /**
+     * Set by a tool's route: {@code true} makes the result an error ({@code isError: true}) with the body as its text,
+     * for an error the model should see, e.g. from an {@code onException} that handles the exception.
+     */
+    public static final String TOOL_ERROR = "McpToolError";
 
     private McpHeaders() {
     }

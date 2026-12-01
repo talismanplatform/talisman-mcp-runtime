@@ -9,6 +9,10 @@
   "properties": {
     "info": { "$ref": "#/$defs/info" },
     "auth": { "$ref": "#/$defs/auth" },
+    "timeout": {
+      "description": "Default for the timeout of every tool, resource, resource template and prompt, in milliseconds. Absent: 30000.",
+      "$ref": "#/$defs/timeout"
+    },
     "tools": {
       "description": "Tools by name. The name is the MCP tool name.",
       "type": "object",
@@ -53,6 +57,11 @@
       "description": "The direct: endpoint that implements the capability, e.g. direct:getCustomer. The project must have exactly one consumer for it.",
       "type": "string",
       "pattern": "^direct:(//)?[^\\s?]+$"
+    },
+    "timeout": {
+      "description": "Milliseconds a call may take. Absent: the top-level timeout, else 30000. On timeout a tool gives isError, a resource or prompt JSON-RPC error -32603; the route keeps running.",
+      "type": "integer",
+      "minimum": 1
     },
     "scopes": {
       "description": "OAuth scopes.",
@@ -121,7 +130,8 @@
         "description": { "description": "What the tool does, for the model.", "$ref": "#/$defs/text" },
         "inputSchema": { "description": "JSON Schema of the arguments.", "$ref": "#/$defs/objectSchema" },
         "outputSchema": { "description": "JSON Schema of the structured result (structuredContent).", "$ref": "#/$defs/jsonSchema" },
-        "annotations": { "$ref": "#/$defs/toolAnnotations" }
+        "annotations": { "$ref": "#/$defs/toolAnnotations" },
+        "timeout": { "$ref": "#/$defs/timeout" }
       }
     },
     "resourceFields": {
@@ -132,7 +142,8 @@
         "route": { "$ref": "#/$defs/route" },
         "title": { "description": "Display name.", "$ref": "#/$defs/text" },
         "description": { "description": "What the content is.", "$ref": "#/$defs/text" },
-        "mimeType": { "description": "MIME type of the content.", "$ref": "#/$defs/text" }
+        "mimeType": { "description": "MIME type of the content.", "$ref": "#/$defs/text" },
+        "timeout": { "$ref": "#/$defs/timeout" }
       }
     },
     "resource": {
@@ -172,7 +183,8 @@
       "properties": {
         "route": { "$ref": "#/$defs/route" },
         "description": { "description": "What the prompt is for.", "$ref": "#/$defs/text" },
-        "arguments": { "type": "array", "items": { "$ref": "#/$defs/promptArgument" } }
+        "arguments": { "type": "array", "items": { "$ref": "#/$defs/promptArgument" } },
+        "timeout": { "$ref": "#/$defs/timeout" }
       }
     }
   }

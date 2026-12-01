@@ -24,6 +24,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -70,6 +73,8 @@ final class McpEndpoint implements Processor {
     private static final String BASE64_SUFFIX = "?=";
     private static final Pattern BASE64 = Pattern.compile("[A-Za-z0-9+/]*={0,2}");
     private static final Set<String> LOOPBACK = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
+    /** What the client gets for a failure inside the server: exception messages stay in the log. */
+    static final String INTERNAL_ERROR_MESSAGE = "Internal error";
 
     /** An HTTP response: status, extra headers, and a JSON body or none. */
     record Response(int status, Map<String, String> headers, JsonNode body) {
@@ -193,7 +198,7 @@ final class McpEndpoint implements Processor {
             return Response.of(e.getHttpStatus(), error(id, e.getCode(), e.getMessage(), e.getData()));
         } catch (RuntimeException e) {
             LOG.warn("MCP {} failed", method, e);
-            return Response.of(200, error(id, McpError.INTERNAL_ERROR, messageOf(e), null));
+            return Response.of(200, error(id, McpError.INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, null));
         }
     }
 
@@ -509,9 +514,15 @@ final class McpEndpoint implements Processor {
             return McpResults.toolError("Invalid arguments: " + McpResults.describe(errors));
         }
         Exchange result = call(tool, "tools/call", toMap(arguments), caller, null, headers, correlationId);
+        if (result == null) {
+            return McpResults.toolError(timedOut(tool));
+        }
         if (result.getException() != null) {
             logFailure("Tool", tool.name(), result);
-            return McpResults.toolError(messageOf(result.getException()));
+            return McpResults.toolError(INTERNAL_ERROR_MESSAGE);
+        }
+        if (result.getMessage().getHeader(McpHeaders.TOOL_ERROR, false, Boolean.class)) {
+            return McpResults.toolError(result.getMessage().getBody(String.class));
         }
         return McpResults.toolResult(result, tool);
     }
@@ -547,9 +558,12 @@ final class McpEndpoint implements Processor {
         }
         Exchange result = call(resource, "resources/read", new LinkedHashMap<>(variables), caller, uri, headers,
                 correlationId);
+        if (result == null) {
+            throw new McpError(McpError.INTERNAL_ERROR, timedOut(resource), 200, null);
+        }
         if (result.getException() != null) {
             logFailure("Resource", resource.name(), result);
-            throw new McpError(McpError.INTERNAL_ERROR, messageOf(result.getException()), 200, null);
+            throw new McpError(McpError.INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, 200, null);
         }
         ObjectNode readResult = McpResults.resourceResult(result, resource.mimeType(), uri);
         cacheable(readResult, state.definition());
@@ -583,14 +597,18 @@ final class McpEndpoint implements Processor {
             }
         }
         Exchange result = call(prompt, "prompts/get", values, caller, null, headers, correlationId);
+        if (result == null) {
+            throw new McpError(McpError.INTERNAL_ERROR, timedOut(prompt), 200, null);
+        }
         if (result.getException() != null) {
             logFailure("Prompt", prompt.name(), result);
-            throw new McpError(McpError.INTERNAL_ERROR, messageOf(result.getException()), 200, null);
+            throw new McpError(McpError.INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, 200, null);
         }
         try {
             return McpResults.promptResult(result, prompt);
         } catch (IllegalArgumentException e) {
-            throw new McpError(McpError.INTERNAL_ERROR, e.getMessage(), 200, null);
+            LOG.warn("Prompt {} failed: {}", prompt.name(), e.getMessage());
+            throw new McpError(McpError.INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, 200, null);
         }
     }
 
@@ -598,6 +616,9 @@ final class McpEndpoint implements Processor {
      * Sends a new exchange to the capability's route (exchange contract: body and {@code Mcp*} headers). It is
      * correlated with the HTTP exchange: {@code CamelCorrelationId} is that exchange's id, and the
      * {@code breadcrumbId}, when the request has one, is carried over.
+     *
+     * @return the exchange after the route, or {@code null} when the route did not finish within the capability's
+     *         timeout: the request is answered, the route keeps running on its thread
      */
     private Exchange call(Capability capability, String method, Map<String, Object> body, Caller caller,
             String uri, Map<String, Object> headers, String correlationId) {
@@ -619,7 +640,23 @@ final class McpEndpoint implements Processor {
             in.setHeader(McpHeaders.SCOPES, List.copyOf(caller.scopes()));
             in.setHeader(McpHeaders.CLAIMS, caller.claims());
         }
-        return server.template().send(capability.route(), exchange);
+        try {
+            return server.template().asyncSend(capability.route(), exchange)
+                    .get(capability.timeout(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            LOG.warn("{} {} timed out after {} ms; its route keeps running", method, capability.name(),
+                    capability.timeout());
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting for " + capability.route(), e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("Calling " + capability.route() + " failed", e.getCause());
+        }
+    }
+
+    private static String timedOut(Capability capability) {
+        return "Timed out after " + capability.timeout() + " ms";
     }
 
     @SuppressWarnings("unchecked")

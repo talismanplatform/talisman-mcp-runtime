@@ -23,8 +23,10 @@ does that. This library adds the MCP side and nothing else:
 - **Stateless.** No sessions, so instances scale horizontally behind any load balancer.
 - **Verified.** The build runs the official MCP conformance suite.
 
-Apache Camel's own `camel-mcp-server` (Preview since Camel 4.22) exposes routes as MCP tools. Use this runtime when you
-need resources and prompts too, a validated server definition, or token-based access control.
+Apache Camel's own `camel-mcp-server` (Preview since Camel 4.22) exposes routes as MCP tools and resources
+(`ai-resource`), and camel-oauth can secure it. Use this runtime when you need prompts and resource templates, a server
+definition validated at startup against its routes, scope checks with protected resource metadata (RFC 9728), or a
+build that runs the MCP conformance suite.
 
 ## Compatibility
 
@@ -146,6 +148,7 @@ Read from the classpath when the context starts. Its JSON Schema ships at the ro
 | `resourceTemplates` | A `uriTemplate` (RFC 6570 level 1, `{var}` matches one path segment), listed by `resources/templates/list`. |
 | `prompts` | `arguments` with `name`, `description`, `required`. |
 | `auth` | Optional. Without it, no authentication (see [Authentication](#authentication)). |
+| `timeout` | Optional, in milliseconds, at the top level and on each tool, resource, resource template and prompt (see [Timeouts](#timeouts)). |
 
 Resources and resource templates take `route`, `description`, and optionally `title` and `mimeType`. A name used in
 both sections is logged as a warning. Values are taken as written, with no property placeholders; settings that differ
@@ -184,20 +187,48 @@ The body the route returns becomes the result.
 - A `Map`, `List` or POJO becomes `structuredContent`, plus the same JSON as a text item.
 - A String, bytes or stream becomes one text item. It is parsed as JSON instead when the route sets
   `Content-Type: application/json` or the tool has an `outputSchema`.
-- An exception, a result that does not match `outputSchema`, or arguments that fail `inputSchema` give
-  `isError: true` with the message, so the model can correct the call. Stack traces go to the log only.
+- Arguments that fail `inputSchema` or a result that does not match `outputSchema` give `isError: true` with what is
+  wrong, so the model can correct the call.
+- An exception gives `isError: true` with the text `Internal error`. Its message and stack trace go to the log only:
+  exception text can carry SQL, hosts or credentials.
+- For an error the model should see (`Customer 42 not found`), the route handles the exception (`onException` with
+  `handled(true)`), sets the body to the message and the header `McpToolError` to `true`
+  (`McpHeaders.TOOL_ERROR`). The result is then `isError: true` with the body as text. Without the header, a handled
+  exception gives a normal result.
 
 **Resource and resource template**
 - The content type is `mimeType`, else the route's `Content-Type`, else none.
 - A String body or a text type (`text/*`, JSON, XML, YAML) gives `text`; `Map` and POJO bodies are written as JSON.
   Anything else is returned as `blob` (base64).
 - When a URI matches both a resource and a template, the resource wins.
-- An exception gives JSON-RPC error -32603.
+- An exception gives JSON-RPC error -32603 with the message `Internal error`; the exception goes to the log.
 
 **Prompt**
 - A String gives one user message.
 - A `List` gives the messages: each a String (user) or a `{role: user|assistant, content}` map, where `content` is a
   String or an MCP content block.
+- An exception, or any other body, gives JSON-RPC error -32603 with the message `Internal error`; the cause goes to
+  the log.
+
+### Timeouts
+
+Every call waits at most its capability's `timeout` in milliseconds, else the top-level `timeout`, else 30000 (below
+the usual 60-second client timeout). The value is in `mcp-server.json`, so it is the same in every environment.
+
+```json
+{
+  "info": { "name": "crm", "version": "1.0.0" },
+  "timeout": 10000,
+  "tools": { "search": { "route": "direct:search", "description": "Full-text search", "timeout": 45000, "...": "..." } }
+}
+```
+
+- On timeout a tool gives `isError: true` with `Timed out after <n> ms`, a resource or prompt JSON-RPC error -32603.
+  A warning names the capability.
+- The HTTP request is answered, but the route keeps running on its thread: Camel cannot stop it. Routes run on the
+  runtime's producer thread pool, so routes that hang fill it, and further calls queue and time out.
+- The real fix for a slow backend is the component's own timeout (`connectTimeout`/`soTimeout` on http, a query
+  timeout on sql), below the capability's.
 
 ## Authentication
 
@@ -228,7 +259,12 @@ Property placeholders work as usual, for example `camel.oauth.mcp.base-uri={{env
 | The identity provider cannot be reached | 503 |
 
 Protected resource metadata (RFC 9728) is served on `GET /.well-known/oauth-protected-resource` (and `…/mcp`).
-`authorization_servers` is the profile's issuer. The resource URL follows `X-Forwarded-Proto` and `X-Forwarded-Host`.
+`authorization_servers` is the profile's issuer.
+
+**Resource URL.** The metadata URL (in `WWW-Authenticate`) and the `resource` it names are built from
+`X-Forwarded-Proto` and `X-Forwarded-Host` (the first value of each). Without them, the host comes from `Host` and the
+scheme is `http`, which is wrong when TLS ends at the runtime. Behind a proxy (ingress, APISIX), the proxy must set
+both headers and overwrite any value the client sent; otherwise a client can choose the URL it is told to use.
 
 ## Protocol details
 

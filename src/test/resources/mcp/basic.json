@@ -5,6 +5,7 @@
     "title": "Test Server",
     "instructions": "Use greet to say hello."
   },
+  "timeout": 20000,
   "tools": {
     "greet": {
       "route": "direct:greet",
@@ -57,6 +58,17 @@
           "dry": { "type": "boolean", "x-mcp-header": "Dry" }
         }
       }
+    },
+    "slow": {
+      "route": "direct:slow",
+      "description": "Takes longer than its timeout",
+      "inputSchema": { "type": "object" },
+      "timeout": 200
+    },
+    "handled": {
+      "route": "direct:handled",
+      "description": "Handles its exception and returns an error for the model",
+      "inputSchema": { "type": "object" }
     }
   },
   "resources": {
@@ -77,6 +89,22 @@
       "route": "direct:config",
       "uri": "config://untyped",
       "description": "Has no mimeType"
+    },
+    "slow": {
+      "route": "direct:slow",
+      "uri": "slow://x",
+      "description": "Takes longer than its timeout",
+      "timeout": 200
+    },
+    "broken": {
+      "route": "direct:fail",
+      "uri": "broken://x",
+      "description": "Always fails"
+    },
+    "unserializable": {
+      "route": "direct:unserializable",
+      "uri": "object://x",
+      "description": "Returns a body Jackson cannot write"
     }
   },
   "resourceTemplates": {
@@ -96,6 +124,19 @@
         { "name": "code", "description": "The code", "required": true },
         { "name": "language" }
       ]
+    },
+    "slow": {
+      "route": "direct:slow",
+      "description": "Takes longer than its timeout",
+      "timeout": 200
+    },
+    "broken": {
+      "route": "direct:fail",
+      "description": "Always fails"
+    },
+    "badResult": {
+      "route": "direct:wrongOutput",
+      "description": "Returns a Map, which is not a prompt result"
     }
   }
 }

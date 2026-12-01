@@ -17,6 +17,7 @@ package com.talismanplatform.mcp.runtime;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -72,7 +73,7 @@ class McpEndpointTest {
     @Test
     void listTools() throws Exception {
         JsonNode tools = server.call("tools/list", null).result().path("tools");
-        assertEquals(6, tools.size());
+        assertEquals(8, tools.size());
         JsonNode greet = tools.get(0);
         assertEquals("greet", greet.path("name").asText());
         assertEquals("Says hello", greet.path("description").asText());
@@ -112,10 +113,26 @@ class McpEndpointTest {
     }
 
     @Test
-    void failingRouteIsAToolErrorWithTheMessage() throws Exception {
+    void failingRouteIsAToolErrorWithoutTheMessage() throws Exception {
         JsonNode result = server.call("tools/call", params("name", "fail")).result();
         assertTrue(result.path("isError").asBoolean());
-        assertEquals("boom", result.path("content").get(0).path("text").asText());
+        assertEquals("Internal error", result.path("content").get(0).path("text").asText());
+    }
+
+    @Test
+    void routeSetsMcpToolErrorForAnErrorTheModelSees() throws Exception {
+        JsonNode result = server.call("tools/call", params("name", "handled")).result();
+        assertTrue(result.path("isError").asBoolean());
+        assertEquals("Customer 42 not found", result.path("content").get(0).path("text").asText());
+    }
+
+    @Test
+    void slowToolIsAToolError() throws Exception {
+        long start = System.nanoTime();
+        JsonNode result = server.call("tools/call", params("name", "slow")).result();
+        assertTrue(result.path("isError").asBoolean());
+        assertEquals("Timed out after 200 ms", result.path("content").get(0).path("text").asText());
+        assertTrue(System.nanoTime() - start < 900_000_000L, "the request waited for the route");
     }
 
     @Test
@@ -148,7 +165,7 @@ class McpEndpointTest {
     @Test
     void listResourcesAndTemplates() throws Exception {
         JsonNode resources = server.call("resources/list", null).result().path("resources");
-        assertEquals(3, resources.size());
+        assertEquals(6, resources.size());
         assertEquals("config://app", resources.get(0).path("uri").asText());
         assertEquals("Configuration", resources.get(0).path("title").asText());
         assertEquals("text/plain", resources.get(0).path("mimeType").asText());
@@ -193,6 +210,28 @@ class McpEndpointTest {
     }
 
     @Test
+    void failingResourceIsInternalErrorWithoutTheMessage() throws Exception {
+        JsonNode error = server.call("resources/read", params("uri", "broken://x")).error();
+        assertEquals(-32603, error.path("code").asInt());
+        assertEquals("Internal error", error.path("message").asText());
+    }
+
+    @Test
+    void unexpectedFailureIsInternalErrorWithoutTheMessage() throws Exception {
+        Reply reply = server.call("resources/read", params("uri", "object://x"));
+        assertEquals(200, reply.status());
+        assertEquals(-32603, reply.error().path("code").asInt());
+        assertEquals("Internal error", reply.error().path("message").asText());
+    }
+
+    @Test
+    void slowResourceIsInternalError() throws Exception {
+        JsonNode error = server.call("resources/read", params("uri", "slow://x")).error();
+        assertEquals(-32603, error.path("code").asInt());
+        assertEquals("Timed out after 200 ms", error.path("message").asText());
+    }
+
+    @Test
     void unknownResource() throws Exception {
         JsonNode error = server.call("resources/read", params("uri", "nothing://here")).error();
         assertEquals(-32602, error.path("code").asInt());
@@ -225,6 +264,22 @@ class McpEndpointTest {
                 params("name", "review", "arguments", Map.of("code", "x", "other", "y"))).error().path("code").asInt());
         assertEquals(-32602, server.call("prompts/get",
                 params("name", "review", "arguments", Map.of("code", 1))).error().path("code").asInt());
+    }
+
+    @Test
+    void failingPromptIsInternalErrorWithoutTheMessage() throws Exception {
+        for (String name : List.of("broken", "badResult")) {
+            JsonNode error = server.call("prompts/get", params("name", name)).error();
+            assertEquals(-32603, error.path("code").asInt(), name);
+            assertEquals("Internal error", error.path("message").asText(), name);
+        }
+    }
+
+    @Test
+    void slowPromptIsInternalError() throws Exception {
+        JsonNode error = server.call("prompts/get", params("name", "slow")).error();
+        assertEquals(-32603, error.path("code").asInt());
+        assertEquals("Timed out after 200 ms", error.path("message").asText());
     }
 
     // --- binding ------------------------------------------------------------------------------------------------

@@ -63,6 +63,8 @@ import com.talismanplatform.mcp.runtime.McpServerDefinition.Tool;
 final class McpServerLoader {
 
     static final String SCHEMA_RESOURCE = "mcp-server.schema.json";
+    /** Milliseconds a call may take when neither the capability nor the file sets {@code timeout}. */
+    static final long DEFAULT_TIMEOUT = 30_000;
     private static final String DEFAULT_META_SCHEMA = "https://json-schema.org/draft/2020-12/schema";
     private static final Pattern SIMPLE_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final Pattern HEADER_TOKEN = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
@@ -180,6 +182,7 @@ final class McpServerLoader {
         if (authNode != null) {
             auth = new Auth(text(authNode, "oauthProfile"), strings(authNode.get("scopes")));
         }
+        long defaultTimeout = timeout(root, DEFAULT_TIMEOUT, "$", problems);
 
         Map<String, Tool> tools = new LinkedHashMap<>();
         forEach(root.get("tools"), (name, node) -> {
@@ -190,7 +193,8 @@ final class McpServerLoader {
             Schema outputValidator = output == null ? null : compile(output, path(path, "outputSchema"), problems);
             List<ParamHeader> headers = paramHeaders(input, path(path, "inputSchema"), problems);
             tools.put(name, new Tool(name, text(node, "route"), text(node, "title"), text(node, "description"),
-                    input, output, (ObjectNode) node.get("annotations"), inputValidator, outputValidator, headers));
+                    input, output, (ObjectNode) node.get("annotations"), inputValidator, outputValidator, headers,
+                    timeout(node, defaultTimeout, path, problems)));
         });
 
         Map<String, Resource> resources = new LinkedHashMap<>();
@@ -204,7 +208,7 @@ final class McpServerLoader {
                 problems.add(path(path, "uri") + ": " + uri + " is also the uri of resource " + other);
             }
             resources.put(name, new Resource(name, text(node, "route"), uri, text(node, "title"),
-                    text(node, "description"), text(node, "mimeType")));
+                    text(node, "description"), text(node, "mimeType"), timeout(node, defaultTimeout, path, problems)));
         });
 
         Map<String, ResourceTemplate> templates = new LinkedHashMap<>();
@@ -218,7 +222,7 @@ final class McpServerLoader {
                 problems.add(path(path, "uriTemplate") + ": " + templateText + " " + e.getMessage());
             }
             templates.put(name, new ResourceTemplate(name, text(node, "route"), template, text(node, "title"),
-                    text(node, "description"), text(node, "mimeType")));
+                    text(node, "description"), text(node, "mimeType"), timeout(node, defaultTimeout, path, problems)));
         });
 
         Map<String, Prompt> prompts = new LinkedHashMap<>();
@@ -240,7 +244,7 @@ final class McpServerLoader {
                 }
             }
             prompts.put(name, new Prompt(name, text(node, "route"), text(node, "description"),
-                    List.copyOf(arguments)));
+                    List.copyOf(arguments), timeout(node, defaultTimeout, path, problems)));
         });
 
         return new McpServerDefinition(serverInfo, auth, tools, resources, templates, prompts);
@@ -363,6 +367,19 @@ final class McpServerLoader {
     private static String text(JsonNode node, String field) {
         JsonNode value = node.get(field);
         return value == null || value.isNull() ? null : value.asText();
+    }
+
+    /** The node's {@code timeout} (the schema has checked it is a positive integer), else {@code fallback}. */
+    private static long timeout(JsonNode node, long fallback, String path, List<String> problems) {
+        JsonNode value = node.get("timeout");
+        if (value == null) {
+            return fallback;
+        }
+        if (!value.canConvertToLong()) {
+            problems.add(path(path, "timeout") + ": " + value + " is too large");
+            return fallback;
+        }
+        return value.asLong();
     }
 
     private static List<String> strings(JsonNode node) {
